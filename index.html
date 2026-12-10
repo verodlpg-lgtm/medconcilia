@@ -1956,18 +1956,23 @@ async function fetchSucYear(suc, yr){
   const sucFilter = sucNames.length===1
     ? `sucursal_name=eq.${encodeURIComponent(sucNames[0])}`
     : `sucursal_name=in.(${sucNames.map(n=>'"'+n+'"').join(',')})`;
-  const url = `${SUPABASE_URL}/rest/v1/odoo_facturas?select=name,partner_name,invoice_date,amount_total,payment_state,odoo_state,medium_name&${sucFilter}&invoice_date=gte.${dateFrom}&invoice_date=lte.${dateTo}&order=invoice_date.asc&limit=15000`;
-  const resp = await fetch(url,{headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY}});
-  if(!resp.ok) throw new Error('Supabase error '+resp.status);
-  const rows = await resp.json();
   if(!DB.data[suc]) DB.data[suc]={};
   if(!DB.data[suc][yr]) DB.data[suc][yr]={};
-  for(const row of rows){
-    const d = new Date(row.invoice_date+'T12:00:00Z');
-    const mes = String(d.getUTCMonth()+1);
-    if(!DB.data[suc][yr][mes]) DB.data[suc][yr][mes]=[];
-    const ep=epFromSB(row), pidx=getSBPartnerIdx(row.partner_name||'(sin nombre)'), ic=isIC_SB(row.partner_name)?1:0;
-    DB.data[suc][yr][mes].push([numShortSB(row.name),d.getUTCDate(),row.amount_total||0,ep,pidx,null,row.medium_name||'',row.name||'',ic]);
+  const PAGE=1000; let offset=0;
+  while(true){
+    const url = `${SUPABASE_URL}/rest/v1/odoo_facturas?select=name,partner_name,invoice_date,amount_total,payment_state,odoo_state,medium_name&${sucFilter}&invoice_date=gte.${dateFrom}&invoice_date=lte.${dateTo}&order=invoice_date.asc&limit=${PAGE}&offset=${offset}`;
+    const resp = await fetch(url,{headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY}});
+    if(!resp.ok) throw new Error('Supabase error '+resp.status);
+    const rows = await resp.json();
+    for(const row of rows){
+      const d = new Date(row.invoice_date+'T12:00:00Z');
+      const mes = String(d.getUTCMonth()+1);
+      if(!DB.data[suc][yr][mes]) DB.data[suc][yr][mes]=[];
+      const ep=epFromSB(row), pidx=getSBPartnerIdx(row.partner_name||'(sin nombre)'), ic=isIC_SB(row.partner_name)?1:0;
+      DB.data[suc][yr][mes].push([numShortSB(row.name),d.getUTCDate(),row.amount_total||0,ep,pidx,null,row.medium_name||'',row.name||'',ic]);
+    }
+    if(rows.length<PAGE) break;
+    offset+=PAGE;
   }
   SB_CACHE[key]=true;
 }
@@ -2436,7 +2441,7 @@ function buildTiles(rows){
 // Dark por defecto al cargar
 (function(){
   const saved = (function(){ try{ return localStorage.getItem('mc_theme'); }catch(e){ return null; } })();
-  document.documentElement.setAttribute('data-theme', saved || 'dark');
+  document.documentElement.setAttribute('data-theme', saved || 'light');
 })();
 function toggleTheme(){
   const root = document.documentElement;
