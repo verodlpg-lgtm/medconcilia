@@ -819,6 +819,7 @@ window.rpRender=function(){
 
 window.rpGo=function(p){rpPage=p;rpRender();};
 
+window.rpCardClick=function(el){var map={pendiente:'SIN PAGAR - está en',sindata:'SIN PAGAR - cliente no',pagada:'PAGADA',revisar:'REVISAR'};document.getElementById('rpVer').value=map[el.dataset.k]||'';rpRender();};
 function rpRenderCards(){
   var stats={};
   INV.forEach(function(r){
@@ -839,7 +840,7 @@ function rpRenderCards(){
   ];
   var html=cards.map(function(c){
     var s=stats[c.k]||{count:0,saldo:0};
-    return '<div class="rp-card '+c.cls+'" onclick="document.getElementById('rpVer').value=''+c.k==='pendiente'?'SIN PAGAR - está en':c.k==='sindata'?'SIN PAGAR - cliente no':c.k==='pagada'?'PAGADA':'REVISAR'+'';rpRender()">' +
+    return '<div class="rp-card '+c.cls+'" data-k="'+c.k+'" onclick="rpCardClick(this)">' +
       '<div class="rp-card-ico">'+c.ico+'</div>' +
       '<div class="rp-card-num">'+s.count+'</div>' +
       '<div class="rp-card-lbl">'+c.lbl+'</div>' +
