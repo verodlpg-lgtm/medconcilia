@@ -1965,7 +1965,8 @@ function _repBuild(suc, yr){
       const isC=(r[3]==='C'||(typeof CANCEL_STORE!=='undefined'&&CANCEL_STORE[folio]));
       let dias='';if(b&&b[0]&&/^\d{4}-/.test(b[0])){dias=Math.round((new Date(b[0])-new Date(fecha))/86400000);}
       let marca='';if(isC)marca='Cancelada / folio anulado';else if(r[8])marca='Intercompañía';else if(String(DB.partners[r[4]]||'').indexOf('PENDIENTE DE EXPORT')===0)marca='Pendiente de export Odoo';
-      const medio=r[6]||(od&&od[0])||'';
+      const _mn=function(x){x=String(x||'').trim();const l=x.toLowerCase();if(l==='efe'||l==='efectivo')return 'Efectivo';if(l==='trn'||l==='transferencia'||l==='spei')return 'Transferencia';if(l==='td'||l==='tarjeta débito'||l==='tarjeta debito')return 'TD';if(l==='tdc'||l==='tc'||l==='tarjeta crédito')return 'TDC';return '';};
+      const medio=_mn(r[6])||_mn(od&&od[0])||'';
       aoa.push([folio,serieOf(folio),fecha,DB.partners[r[4]]||'',monto,est,(r[3]==='N'||r[3]==='X')?monto:0,medio,od?od[1]:'',ps.medio||'',ps.fecha||'',b?b[0]:'',b?b[1]:'',b?b[5]:'',b?b[4]:'',b?String(b[3]).slice(0,100):'',dias,od?(od[2]==='ok'?'Coincide':od[2]==='dif'?'NO coincide':''):'',marca]);
       if(isC){R.canc++;return;}
       R.n++;R.imp+=monto;if(r[3]==='P'){R.pag+=monto;}else R.pen+=monto;
