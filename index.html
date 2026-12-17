@@ -2307,8 +2307,11 @@ function renderTable(){
   filtRows.sort((a,b)=>{
     if(a.yr !== b.yr) return a.yr.localeCompare(b.yr);
     if(a.mes !== b.mes) return Number(a.mes)-Number(b.mes);
-    if(Number(a.r[1]) !== Number(b.r[1])) return Number(a.r[1])-Number(b.r[1]);
-    return (parseInt(a.r[0])||0) - (parseInt(b.r[0])||0);
+    const fa=String(a.r[7]||a.r[0]), fb=String(b.r[7]||b.r[0]);
+    const sa=fa.replace(/\d+$/,''), sb=fb.replace(/\d+$/,'');
+    if(sa!==sb) return sa<sb?-1:1;
+    const d=(parseInt(fa.match(/\d+$/)?.[0])||0)-(parseInt(fb.match(/\d+$/)?.[0])||0);
+    return d || (Number(a.r[1])-Number(b.r[1]));
   });
 
   // Summary tiles
