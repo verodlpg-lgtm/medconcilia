@@ -571,6 +571,7 @@ th.sortable:hover{background:var(--bg2)}
   </select>
   <span class="count-badge" id="countBadge"></span>
   <button class="cc-export-btn" onclick="pagoReporte()" title="Exportar CSV de todos los pagos registrados">📋 Reporte pagos</button>
+  <button class="cc-export-btn" onclick="descargarReporteSucursal()" title="Descargar Excel completo de esta sucursal: resumen mensual, detalle por mes, banco y alertas">⬇ Descargar reporte Excel</button>
 </div>
 
 <div class="tiles" id="tiles"></div>
@@ -1933,6 +1934,81 @@ function pagoForm(key, medioOdoo, defaultFecha=''){
         ${CANCEL_STORE[key]?'↩ Reactivar factura':'🚫 Cancelada / Folio anulado'}
       </button>
     </div>`;
+}
+
+// ── Reporte completo por sucursal (Excel) ─────────────────────────────
+function _repBuild(suc, yr){
+  const MESES=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  const EST={P:'Pagado',N:'Sin pagar',X:'Parcial',R:'Revertida',C:'Cancelada'};
+  const label=(SUC_LABELS_MAP&&SUC_LABELS_MAP[suc])||suc;
+  const ydata=(DB.data[suc]||{})[yr]||{};
+  const meses=Object.keys(ydata).map(Number).sort((a,b)=>a-b);
+  const pad=n=>String(n).padStart(2,'0');
+  const num=v=>{const x=parseFloat(v);return isNaN(x)?0:x;};
+  const hoy=new Date().toISOString().slice(0,10);
+  const detCols=['Folio','Serie','Fecha factura','Cliente','Importe','Estado Odoo','Saldo pendiente (estim.)','Forma de pago Odoo','N° pago Odoo','Forma de pago registrada','Fecha pago registrada','Cobro banco: fecha','Banco / cuenta','Clave de rastreo','Folio anotado por banco','Concepto banco','Días factura→cobro','Cruce Odoo vs banco','Marca'];
+  const rowsAll=[], alertas=[], resumen=[];
+  const sheets=[];
+  const dateOf=(m,d)=>yr+'-'+pad(m)+'-'+pad(d);
+  const serieOf=f=>String(f).replace(/\d+$/,'');
+  meses.forEach(m=>{
+    const rs=(ydata[String(m)]||[]).slice().sort((a,b)=>{
+      const fa=String(a[7]||a[0]),fb=String(b[7]||b[0]);const sa=serieOf(fa),sb=serieOf(fb);
+      if(sa!==sb) return sa<sb?-1:1;
+      return (parseInt((fa.match(/\d+$/)||[0])[0])||0)-(parseInt((fb.match(/\d+$/)||[0])[0])||0);
+    });
+    const aoa=[detCols];
+    const R={n:0,imp:0,pag:0,pen:0,canc:0,nC:0,banco:0,ok:0,dif:0,sinb:0,fp:{}};
+    rs.forEach(r=>{
+      const folio=String(r[7]||r[0]);const b=BANK_MAP[folio];const ps=(typeof PAGO_STORE!=='undefined'&&PAGO_STORE[folio])||{};
+      const od=b&&b[6]?b[6]:null; const est=EST[r[3]]||r[3]; const fecha=dateOf(m,r[1]); const monto=num(r[2]);
+      const isC=(r[3]==='C'||(typeof CANCEL_STORE!=='undefined'&&CANCEL_STORE[folio]));
+      let dias='';if(b&&b[0]&&/^\d{4}-/.test(b[0])){dias=Math.round((new Date(b[0])-new Date(fecha))/86400000);}
+      let marca='';if(isC)marca='Cancelada / folio anulado';else if(r[8])marca='Intercompañía';else if(String(DB.partners[r[4]]||'').indexOf('PENDIENTE DE EXPORT')===0)marca='Pendiente de export Odoo';
+      const medio=r[6]||(od&&od[0])||'';
+      aoa.push([folio,serieOf(folio),fecha,DB.partners[r[4]]||'',monto,est,(r[3]==='N'||r[3]==='X')?monto:0,medio,od?od[1]:'',ps.medio||'',ps.fecha||'',b?b[0]:'',b?b[1]:'',b?b[5]:'',b?b[4]:'',b?String(b[3]).slice(0,100):'',dias,od?(od[2]==='ok'?'Coincide':od[2]==='dif'?'NO coincide':''):'',marca]);
+      if(isC){R.canc++;return;}
+      R.n++;R.imp+=monto;if(r[3]==='P'){R.pag+=monto;}else R.pen+=monto;
+      if(b){R.banco++; if(od&&od[2]==='ok')R.ok++; if(od&&od[2]==='dif'){R.dif++;alertas.push([MESES[m-1],'Forma de pago Odoo no coincide con el banco',folio,DB.partners[r[4]]||'',monto,medio+' vs '+String(b[3]).slice(0,60)]);}
+        if(typeof dias==='number'&&dias<-30)alertas.push([MESES[m-1],'Cobro más de 30 días ANTES de la factura',folio,DB.partners[r[4]]||'',monto,'Cobro '+b[0]+' · factura '+fecha]);
+        if(/parcial/i.test(b[3]))alertas.push([MESES[m-1],'Pago parcial',folio,DB.partners[r[4]]||'',monto,String(b[3]).slice(0,80)]);
+      } else if(r[3]==='P'&&!r[8]){R.sinb++;alertas.push([MESES[m-1],'Pagada en Odoo sin evidencia en banco',folio,DB.partners[r[4]]||'',monto,medio||'sin forma de pago']);}
+      if(r[3]==='P'){const k=medio||'Sin definir';R.fp[k]=(R.fp[k]||0)+monto;}
+    });
+    sheets.push([MESES[m-1]+' '+yr,aoa]);
+    resumen.push([MESES[m-1]+' '+yr,R.n,R.imp,R.pag,R.pen,R.canc,R.banco,R.ok,R.dif,R.sinb,R.fp]);
+  });
+  // folios saltados (por serie, dentro del año)
+  const ser={};
+  meses.forEach(m=>(ydata[String(m)]||[]).forEach(r=>{const f=String(r[7]||'');const mm=f.match(/^(.*\/)(\d+)$/);if(mm&&f.indexOf(yr)>=0){(ser[mm[1]]=ser[mm[1]]||{})[+mm[2]]=m;}}));
+  Object.keys(ser).forEach(p=>{const a=Object.keys(ser[p]).map(Number).sort((x,y)=>x-y);if(a.length<20)return;
+    for(let i=a[0];i<=a[a.length-1];i++){if(!ser[p][i]){ // buscar mes del vecino anterior
+      let j=i-1;while(j>=a[0]&&!ser[p][j])j--; alertas.push([MESES[(ser[p][j]||1)-1],'Folio saltado (no existe en Odoo/export)',p+String(i).padStart(5,'0'),'','','Revisar si es cancelado']);}}});
+  const fpKeys=[...new Set(resumen.flatMap(r=>Object.keys(r[10])))].sort();
+  const resH=['Mes','Facturas (sin canceladas)','Facturado','Pagado en Odoo','Por cobrar','Folios cancelados','Con cobro en banco','Cruce Odoo-banco OK','Cruce NO coincide','Pagadas sin evidencia banco'].concat(fpKeys.map(k=>'Pagado '+k));
+  const resA=[['Reporte '+label+' '+yr+' · corte '+hoy],[],resH];
+  const tot=new Array(resH.length).fill(0);
+  resumen.forEach(r=>{const row=r.slice(0,10).concat(fpKeys.map(k=>r[10][k]||0));resA.push(row);row.forEach((v,i)=>{if(i>0&&typeof v==='number')tot[i]+=v;});});
+  tot[0]='TOTAL';resA.push(tot);
+  // banco: movimientos conciliados de la sucursal
+  const mine=new Set();meses.forEach(m=>(ydata[String(m)]||[]).forEach(r=>mine.add(String(r[7]||r[0]))));
+  const bancoA=[['Folio factura','Fecha cobro','Cuenta','Clave de rastreo','Folio anotado','Concepto','Forma pago Odoo','N° pago Odoo','Cruce']];
+  Object.keys(BANK_MAP).filter(f=>mine.has(f)||BANK_MAP[f][1]===suc).sort().forEach(f=>{const b=BANK_MAP[f];bancoA.push([f,b[0],b[1],b[5]||'',b[4]||'',String(b[3]).slice(0,120),b[6]?b[6][0]:'',b[6]?b[6][1]:'',b[6]?(b[6][2]==='ok'?'Coincide':b[6][2]==='dif'?'NO coincide':''):'']);});
+  const al=[['Mes','Alerta','Folio','Cliente','Importe','Detalle']].concat(alertas);
+  const wb=XLSX.utils.book_new();
+  const add=(name,aoa,widths)=>{const ws=XLSX.utils.aoa_to_sheet(aoa);if(widths)ws['!cols']=widths.map(w=>({wch:w}));const hr=name==='Resumen'?2:0;if(aoa.length>hr+1&&aoa[hr])ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:hr,c:0},e:{r:aoa.length-1,c:aoa[hr].length-1}})};XLSX.utils.book_append_sheet(wb,ws,name.slice(0,31));};
+  add('Resumen',resA,[16,14,16,16,16,12,14,14,14,14]);
+  sheets.forEach(s=>add(s[0],s[1],[26,16,12,34,12,11,14,14,26,14,12,12,10,28,16,40,10,14,22]));
+  add('Banco',bancoA,[26,12,8,32,16,60,14,26,12]);
+  add('Alertas',al,[8,44,26,34,12,70]);
+  return {wb,label};
+}
+function descargarReporteSucursal(){
+  try{
+    const yr=curYr||'2026';
+    const r=_repBuild(curSuc,yr);
+    XLSX.writeFile(r.wb,'Reporte_'+r.label.replace(/[^A-Za-z0-9]+/g,'_')+'_'+yr+'.xlsx');
+  }catch(e){alert('No se pudo generar el reporte: '+e.message);}
 }
 
 function abrirPago(td){
